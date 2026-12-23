@@ -25,17 +25,17 @@ We show this assumption breaks in **both directions**:
 
 ```mermaid
 flowchart LR
-    A["Frozen World Model<br/>(TD-MPC2 / LeWM / DINO-WM)"] --> B["Hewitt-Liang Selectivity S(v)<br/>& Post-Erasure p_NL(v)"]
-    A --> C["Trace-Constrained LEACE<br/>P_LEACE + Trace Rescaling"]
-    A --> D["Variance-Matched Nulls<br/>Rand-PCA (M=50 / 10 draws)"]
-    C --> E["Two-Regime Rollouts<br/>R1 (t0-only) vs. R2 (every-step)"]
+    A["Frozen World Model<br/>TD-MPC2 / LeWM / DINO-WM"] --> B["Linear Selectivity S(v)<br/>& Nonlinear p_NL(v)"]
+    A --> C["Trace-Constrained<br/>LEACE Erasure"]
+    A --> D["Variance-Matched<br/>Rand-PCA Nulls"]
+    C --> E["Two-Regime Rollouts<br/>R1 (t0) vs. R2 (every step)"]
     D --> E
-    E --> F["5 Causal Pathways<br/>Dynamics H1/H3 · R/Q · Open/Closed-Loop MPPI & CEM"]
-    B --> G["4-Quadrant Taxonomy<br/>Q1 · Q2a · Q3 · Q4"]
+    E --> F["5 Causal Pathways<br/>Dyn · R/Q · MPPI & CEM"]
+    B --> G["4-Quadrant Map<br/>Q1 · Q2a · Q3 · Q4"]
     F --> G
 ```
 
-**Why `Rand-PCA` nulls are mandatory:** Learned world-model latents have highly anisotropic eigenspectra. Naive isotropic random rank-$k$ nulls (`Rand-Rank`) sit in low-variance noise directions and inflate $z$-scores by $10\times$–$1000\times$ (e.g., $+155.7$ on linearly inert `torso_height`). All primary **Causal Erasure Scores (CES)** in this repository are standardized against **variance-matched `Rand-PCA` nulls** drawn inside the top-$K_{\text{PCA}}$ subspace.
+**Why `Rand-PCA` nulls are mandatory:** Learned world-model latents have highly anisotropic eigenspectra. Naive isotropic random rank $k$ nulls (`Rand-Rank`) sit in low-variance noise directions and inflate $z$-scores by $10\times$ to $1000\times$ (e.g., $+155.7$ on linearly inert `torso_height`). All primary **Causal Erasure Scores (CES)** in this repository are standardized against **variance-matched `Rand-PCA` nulls** drawn inside the top $K_{\text{PCA}}$ principal subspace.
 
 ---
 
@@ -94,7 +94,7 @@ Expanding linear LEACE to a closed-form polynomial + quantile feature basis $\ph
   <img src="figures/fig5_guardrails_splice.png" alt="Figure 5: Manifold Guardrails and SPLICE Negative Result" width="90%">
 </p>
 
-- **Strictly in-manifold:** Across all **20 main runs**, trace-constrained LEACE keeps held-out median Mahalanobis distance ratio $\le 1.000$ (TD-MPC2: $0.931$–$0.999$; LeWM: $0.996$; DINO-WM: $1.000$), ruling out OOD artifacts.
+- **Strictly in-manifold:** Across all **20 main runs**, trace-constrained LEACE keeps held-out median Mahalanobis distance ratio $\le 1.000$ (TD-MPC2: $0.931$ to $0.999$; LeWM: $0.996$; DINO-WM: $1.000$), ruling out OOD artifacts.
 - **Honest negative on SPLICE:** Under correlated physical kinematics, subspace-preserving SPLICE yields **zero** off-diagonal preservation gain over standard LEACE ($\Delta R^2 = -0.001$ TD-MPC2, $-0.026$ LeWM, $-0.081$ DINO-WM).
 
 ---
