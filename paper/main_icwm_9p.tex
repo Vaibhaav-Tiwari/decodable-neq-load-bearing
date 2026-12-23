@@ -1,0 +1,388 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.78in,top=0.72in,bottom=0.74in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage[round,authoryear]{natbib}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+
+% Palette matching publication figures
+\definecolor{primary}{RGB}{27,79,156}
+\definecolor{coral}{RGB}{209,73,41}
+\definecolor{tealaccent}{RGB}{15,118,110}
+\definecolor{slateink}{RGB}{51,65,85}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=primary,
+  citecolor=primary,
+  urlcolor=primary
+}
+
+\setlength{\parskip}{2.2pt plus 0.6pt minus 0.3pt}
+\let\olditemize\itemize\renewcommand{\itemize}{\olditemize\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}}
+\let\oldenumerate\enumerate\renewcommand{\enumerate}{\oldenumerate\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{6pt plus 1.5pt minus 1.5pt}
+\setlength{\intextsep}{6pt plus 1.5pt minus 1.5pt}
+\captionsetup{font=small,labelfont={bf,color=slateink},skip=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{slateink}\textit{Decodable $\neq$ Load-Bearing: Closed-Form Concept Erasure in Latent World Models}}
+\rhead{\small\color{slateink}ICWM 2027 Submission}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Tr}{\operatorname{tr}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\CES}{\mathrm{CES}}
+\newcommand{\SR}{\mathrm{SR}_{H1}}
+
+\title{\vspace{-1.3em}\LARGE\bfseries Decodable $\neq$ Load-Bearing: Closed-Form Concept Erasure of Physical State Subspaces in Action-Conditioned Latent World Models}
+
+\author{
+  \textbf{Vaibhaav Tiwari}\\
+  Independent Researcher\\
+  \texttt{vaibhaavtiwari@gmail.com}
+}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\begin{abstract}
+\noindent Linear probing is the standard tool for auditing whether action-conditioned latent world models represent physical state variables, yet linear decodability is purely correlational: it cannot distinguish causally load-bearing variables from linearly readable but redundant or epiphenomenal ones. We introduce a closed-form, strictly in-manifold causal auditing framework built on trace-constrained Linear Concept Erasure (LEACE) calibrated against variance-matched principal-subspace nulls (\texttt{Rand-PCA}), paired with two-regime rollout interventions (single-step $t_0$ vs.\ persistent every-step scrubbing) and multi-pathway evaluation across dynamics rollouts, reward/value heads, and receding-horizon planning (MPPI and CEM). Auditing 22 physical concepts across three frozen pretrained world-model families---TD-MPC2 on continuous control (18 multi-seed runs), LeWM (dense visual JEPA), and DINO-WM (spatial-patch visual JEPA) on PushT---yields four central findings: (1) \textbf{Linear decodability does not certify causal reliance}: high-selectivity concepts such as \texttt{reacher-easy} \texttt{joint\_vel} ($R^2{=}0.955$) and \texttt{cheetah-run} \texttt{torso\_height} ($R^2{=}0.962$) are linearly inert across all pathways ($\CES \le 1.15$), whereas non-decodable PushT \texttt{agent\_vel} ($R^2 \le 0.074$) triggers massive causal shifts ($\CES{=}+13.83$ in LeWM, $+13.27$ in DINO-WM). (2) \textbf{Dynamics and planning causally dissociate}: in LeWM PushT, erasing block state disrupts dynamics ($\CES{=}+4.21$) without disrupting CEM planning, while erasing agent geometry disrupts planning ($\CES{=}+3.26$) without disrupting dynamics---a double dissociation absent in patch-based DINO-WM. (3) \textbf{Autoregressive self-repair masks single-step erasure}: dynamics models linearly regenerate erased concepts in one step ($\SR$ up to $0.952$), buffering single-step erasure while persistent scrubbing collapses closed-loop MPPI (\texttt{torso\_pitch}: $906.1 \to 158.4$; \texttt{to\_target}: $987.4 \to 18.5$). (4) \textbf{Quadratic/quantile-basis erasure resolves linearly inert concepts as nonlinearly redundant}: extending LEACE triggers a $38\times$ rollout error spike and policy collapse ($878.7 \to 378.9$) on \texttt{reacher-easy} \texttt{joint\_vel}. Finally, trace-constrained LEACE stays strictly in-manifold across all 20 runs (median Mahalanobis ratio $\le 1.000$), whereas subspace-preserving SPLICE yields zero collateral preservation gain ($\Delta R^2 \le -0.001$) under correlated kinematics.
+\end{abstract}
+
+\section{Introduction}
+
+Action-conditioned latent world models---from model-based RL architectures like TD-MPC2 \citep{hansen2024tdmpc2} to visual Joint-Embedding Predictive Architectures (JEPAs) such as DINO-WM \citep{zhou2024dinowm} and LeWM \citep{lewm2026}---learn compact latent dynamics $z_{t+1} = f_\theta(z_t, a_t)$ to predict future states and guide online planning via MPPI or CEM. Because these models operate entirely in an abstract latent space without pixel reconstruction, understanding \emph{what physical state they actually rely on} is central to diagnosing generalization failures, reward hacking, and planning brittleness.
+
+Existing interpretability audits of world models rely predominantly on \textbf{linear probing}: fitting a ridge regressor from frozen latents $z_t$ to ground-truth simulator variables $v_t$ and treating high held-out $R^2$ as evidence that the model encodes and uses that physical concept \citep{wang2026probing,interpreting2026physics}. However, as demonstrated in NLP \citep{hewitt2019designing,elazar2021amnesic}, linear decodability is purely observational. A variable $v_t$ can be decoded with $R^2 > 0.95$ because it correlates with other linearly encoded features, or because it is encoded redundantly along nonlinear directions that downstream dynamics and planning heads can read even after linear erasure. Conversely, a variable with near-zero linear probe $R^2$ may overlap structurally with high-variance latent directions that a planner critically depends on.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.74\linewidth]{figures/fig1_quadrant_map.pdf}
+  \caption{\textbf{The Decodability--Causality Map across 22 physical concepts and 3 world-model families.} Hewitt--Liang linear probe selectivity $S(v)$ versus peak dynamics/planning Causal Erasure Score ($\CES$, standardized against variance-matched \texttt{Rand-PCA} nulls). High linear decodability ($S > 0.95$) spans both strongly load-bearing Q1 concepts and linearly inert Q2a concepts (\texttt{Reacher joint\_vel}, \texttt{Cheetah torso\_height}, \texttt{Cheetah front\_leg\_pos}), while low-selectivity PushT concepts populate Q3.}
+  \label{fig:quadrant}
+\end{figure}
+
+To close this gap between observational probing and causal reliance, we propose a closed-form, in-manifold causal auditing methodology for action-conditioned world models. Rather than training brittle adversarial erasers or injecting out-of-distribution (OOD) perturbations, we adapt \textbf{Linear Concept Erasure (LEACE)} \citep{belrose2023leace} with exact covariance trace preservation and calibrate every intervention against \textbf{variance-matched principal-subspace nulls (\texttt{Rand-PCA})}. We show that naive isotropic rank-$k$ random projections (\texttt{Rand-Rank}) vastly underestimate the variance of natural physical subspaces and inflate causal $z$-scores by $10\times$--$1000\times$, making \texttt{Rand-PCA} calibration essential for honest causal attribution.
+
+Evaluating 22 physical concepts across three frozen pretrained world-model families---TD-MPC2 on DeepMind Control Suite (\texttt{cheetah-run}, \texttt{reacher-easy}, \texttt{pendulum-swingup}, 3 official seeds $\times$ pre/post-SimNorm), LeWM (dense visual JEPA), and DINO-WM (spatial-patch visual JEPA) on PushT---we uncover a four-quadrant dissociation (Figure~\ref{fig:quadrant}) and make four primary contributions:
+\begin{enumerate}
+  \item \textbf{Closed-Form In-Manifold Causal Auditing:} We formalize a multi-pathway erasure protocol combining trace-constrained LEACE, variance-matched \texttt{Rand-PCA} nulls, held-out Mahalanobis guardrails, and two-regime rollouts (single-step $t_0$ vs.\ persistent scrubbing), executable on a single 24\,GB laptop with zero pretraining.
+  \item \textbf{Decodable $\neq$ Load-Bearing and Dynamics $\neq$ Planning:} We map 22 concepts across 3 architectures into a 4-quadrant taxonomy (Q1 load-bearing linear, Q2a linearly inert / nonlinearly redundant, Q3 non-decodable causal, Q4 absent), uncovering an architectural \emph{double dissociation} in dense-latent LeWM PushT (block state drives dynamics; agent geometry drives CEM planning) absent in spatial-patch DINO-WM.
+  \item \textbf{Autoregressive Latent Self-Repair and Closed-Loop MPPI Validation:} We identify \emph{latent self-repair} ($\SR$ up to $0.952$), wherein one dynamics step linearly reconstructs an erased concept. Closed-loop receding-horizon MPPI ablations confirm that high-repair Q1 concepts survive single-step erasure yet collapse under persistent Regime-2 scrubbing.
+  \item \textbf{Resolving Q2a Nonlinear Redundancy and Honest Negatives:} Extending LEACE to quadratic and quantile bases triggers a $38\times$ rollout error spike on linearly inert \texttt{reacher-easy} \texttt{joint\_vel}, proving Q2a concepts are \emph{nonlinearly redundant}. We also document two principled negatives: adversarial MLP erasure fails linear guardedness ($R^2_{\text{lin}} = 0.93$--$0.99$), and SPLICE \citep{splice2025} yields zero collateral preservation gain ($\Delta R^2 \le -0.001$) under correlated kinematics.
+\end{enumerate}
+
+\section{Related Work}
+
+\textbf{Action-Conditioned Latent World Models.} Modern control and planning world models avoid pixel reconstruction by predicting dynamics directly in compact latent spaces. TD-MPC2 \citep{hansen2024tdmpc2} learns a SimNorm-regularized latent dynamics model jointly with reward, Q-value, and policy heads for MPPI planning across DeepMind Control tasks \citep{tassa2018deepmind}. Visual JEPA world models such as DINO-WM \citep{zhou2024dinowm} and LeWM \citep{lewm2026} predict future frozen DINOv2 patch tokens or dense visual embeddings conditioned on actions and plan via zero-shot CEM on manipulation benchmarks like PushT \citep{chi2023diffusion}. Our study spans all three paradigms: reward-supervised SimNorm latents (TD-MPC2), dense visual JEPA latents (LeWM), and spatial-patch visual JEPA latents (DINO-WM).
+
+\textbf{Probing Physical State in World Models.} Recent work uses linear and nonlinear probes to test whether video and latent world models encode physical quantities such as object position, velocity, and contact dynamics \citep{wang2026probing,interpreting2026physics}. In NLP, \citet{hewitt2019designing} showed high probe accuracy can reflect memorization rather than representation structure, introducing control-task selectivity $S$, while \citet{elazar2021amnesic} introduced amnesic probing to test whether removing linearly decodable properties alters downstream behavior. To our knowledge, no prior work systematically applies closed-form, variance-calibrated linear and nonlinear concept erasure across multi-step latent dynamics, value heads, and closed-loop receding-horizon planners in continuous-control and visual JEPA world models.
+
+\textbf{Linear Concept Erasure and Causal Interventions.} Iterative Nullspace Projection (INLP) \citep{ravfogel2020null}, R-LACE \citep{ravfogel2022rlace}, and Spectral Attribute Removal (SAL) \citep{shao2022sal} erase linear subspaces via iterative or spectral projections. LEACE \citep{belrose2023leace} provides the unique closed-form affine projection achieving exact linear guardedness with minimal Mahalanobis distortion, and SPLICE \citep{splice2025} extends LEACE to protect auxiliary concepts. Causal abstraction and interchange interventions \citep{geiger2021causal} test whether swapping subspaces transfers downstream behavior. We adapt LEACE and SPLICE to continuous physical state vectors, introduce trace-preserving calibration and \texttt{Rand-PCA} nulls, and evaluate both erasure and donor-recipient interchange interventions.
+
+\section{Methodology}
+
+\subsection{Problem Setup and Four-Quadrant Taxonomy}
+
+Let $z_t \in \R^d$ denote the latent representation of a frozen pretrained world model at step $t$, with forward dynamics $\hat{z}_{t+1} = f_\theta(z_t, a_t)$, optional reward/value heads $R_\theta(z_t, a_t)$, $Q_\theta(z_t, a_t)$, policy prior $\pi_\theta(z_t)$, and planner $\mathcal{P}(z_t)$ (MPPI or CEM). For a $k$-dimensional physical state concept $v_t \in \R^k$ extracted from the simulator (e.g., torso pitch, forward velocity, block position), we evaluate two orthogonal axes on held-out trajectories:
+
+\begin{enumerate}
+  \item \textbf{Linear Selectivity $S(v)$:} Following \citet{hewitt2019designing}, we fit an $\ell_2$-regularized linear ridge probe $\hat{v} = W z + b$ on training trajectories and compute held-out $R^2_{\text{lin}}(v)$ minus the control-task $R^2_{\text{ctrl}}(v)$ obtained by permuting trajectory-level targets: $S(v) = R^2_{\text{lin}}(v) - \max(0, R^2_{\text{ctrl}}(v))$.
+  \item \textbf{Peak Causal Erasure Score $\CES(v)$:} Given a downstream degradation metric $\mathcal{L}(\cdot)$ (rollout error, planning flip rate, planning regret, reward/Q shift), we standardize the causal effect of erasing $v$ against a matched null distribution $\{\mathcal{L}_{\text{null}}^{(m)}\}_{m=1}^M$:
+  \begin{equation}
+    \CES_{\mathcal{L}}(v) = \frac{\mathcal{L}_{\text{LEACE}}(v) - \mu_{\text{null}}}{\sigma_{\text{null}}}, \qquad p_{\text{exceeds}} = \frac{1}{M}\sum_{m=1}^M \mathbb{I}\!\left[\mathcal{L}_{\text{LEACE}}(v) > \mathcal{L}_{\text{null}}^{(m)}\right].
+  \end{equation}
+\end{enumerate}
+
+Crossing selectivity ($S \ge 0.20$) with peak causal impact ($\max_{\mathcal{L}} \CES_{\mathcal{L}} \ge 2.0$) and post-erasure nonlinear recoverability $p_{\mathrm{NL}}(v) = \max(R^2_{\text{MLP}}, R^2_{\text{quad}})$ partitions physical concepts into four diagnostic quadrants:
+\begin{itemize}
+  \item \textbf{Q1 (Load-Bearing Linear):} $S \ge 0.20$ and $\CES \ge 2.0$. Linearly encoded and causally used by dynamics, value heads, or planning.
+  \item \textbf{Q2a (Linearly Inert, Nonlinearly Redundant):} $S \ge 0.20$, $\CES < 2.0$, and $p_{\mathrm{NL}} \ge 0.30$. Linearly decodable, yet erasing the linear subspace leaves downstream behavior indistinguishable from matched nulls because nonlinear copies remain accessible.
+  \item \textbf{Q2b (Linearly Inert, Truly Epiphenomenal):} $S \ge 0.20$, $\CES < 2.0$, and $p_{\mathrm{NL}} < 0.30$.
+  \item \textbf{Q3 (Non-Decodable Causal):} $S < 0.20$ and $\CES \ge 2.0$. Not linearly decodable, yet erasing its empirical cross-covariance direction disrupts downstream pathways due to alignment with high-variance latent geometry.
+  \item \textbf{Q4 (Absent \& Inert):} $S < 0.20$ and $\CES < 2.0$.
+\end{itemize}
+
+\subsection{Trace-Constrained LEACE, SPLICE, and Variance-Matched Nulls}
+
+Given centered training latents $Z \in \R^{N \times d}$ with covariance $\Sigma_{zz} = \Cov(z)$ and concept targets $V \in \R^{N \times k}$ with cross-covariance $\Sigma_{zv} = \Cov(z, v)$, LEACE \citep{belrose2023leace} computes the closed-form oblique projection
+\begin{equation}
+  P_{\text{LEACE}} = I_d - \Sigma_{zz}^{1/2} \Pi_{\text{col}(\Sigma_{zz}^{-1/2} \Sigma_{zv})} \Sigma_{zz}^{-1/2}, \qquad \tilde{z} = P_{\text{LEACE}}(z - \mu_z) + \mu_z,
+  \label{eq:leace}
+\end{equation}
+where $\Pi_U = U U^+$ is the orthogonal projector onto $U$. By construction, $\Cov(\tilde{z}, v) = 0$, guaranteeing zero linear decodability ($R^2_{\text{lin}}(\tilde{z} \to v) \le 0$) while minimizing $\E[\|\tilde{z} - z\|_{\Sigma_{zz}^{-1}}^2]$. To prevent artificial norm shrinkage from distorting downstream LayerNorm or SimNorm layers, we apply \textbf{trace-preserving rescaling} so that $\Tr(\Cov(\tilde{z})) = \Tr(\Sigma_{zz})$ on training data, and verify held-out manifold compliance via the median Mahalanobis distance ratio $\text{median}(d_{\Sigma_{zz}}(\tilde{z})) / \text{median}(d_{\Sigma_{zz}}(z)) \le 1.000$. We additionally implement trace-constrained \textbf{SPLICE} \citep{splice2025}, which projects onto the orthogonal complement of auxiliary protected concepts $V_{\text{aux}}$ before applying erasure, to test whether explicitly protecting correlated physical variables improves off-diagonal preservation.
+
+\textbf{Why Variance-Matched \texttt{Rand-PCA} Nulls Are Mandatory.} A naive null baseline erases a uniformly random rank-$k$ isotropic subspace (\texttt{Rand-Rank}). Because learned world-model latents have highly anisotropic eigenspectra, any physical concept $v$ naturally aligns with top principal components, whereas a uniform random direction sits mostly in low-variance noise directions. Across TD-MPC2, \texttt{Rand-Rank} produces wildly inflated $z$-scores (e.g., $\CES_{\text{Rand-Rank}} = +155.7$ for linearly inert \texttt{torso\_height} and $+511.6$ for \texttt{forward\_vel}), creating false positives on every concept. We therefore calibrate all primary $\CES$ scores against \textbf{\texttt{Rand-PCA} nulls}: $M$ random rank-$k$ subspaces drawn within the top-$K_{\text{PCA}}$ principal subspace and rescaled to match the exact Frobenius variance removed by LEACE ($\Delta\Tr$).
+
+\subsection{Two-Regime Interventions, Latent Self-Repair, and Nonlinear Erasure}
+
+In autoregressive rollouts $\hat{z}_{t+1} = f_\theta(\hat{z}_t, a_t)$, erasing a concept only at $t_0$ can be undone by the dynamics transition itself if $f_\theta$ reconstructs the missing variable from un-erased coupled variables (e.g., recovering velocity from consecutive positions or joint torques). We therefore distinguish two intervention regimes:
+\begin{itemize}
+  \item \textbf{Regime 1 ($t_0$-only erasure):} Erase only the initial latent $\tilde{z}_{t_0} = P(z_{t_0})$, then roll out unperturbed dynamics $\hat{z}_{t_0+h} = f_\theta(\hat{z}_{t_0+h-1}, a_{t_0+h-1})$. We measure \textbf{1-step latent self-repair} $\SR(v) = R^2_{\text{lin}}(\hat{z}_{t_0+1} \to v_{t_0+1})$ using the clean linear probe evaluated on the 1-step rollout latent after $t_0$ erasure.
+  \item \textbf{Regime 2 (Persistent every-step scrubbing):} Re-apply $\tilde{z}_{t+h} = P(f_\theta(\tilde{z}_{t+h-1}, a_{t+h-1}))$ at every imagined rollout step $h = 0, \dots, H-1$, preventing autoregressive self-repair from bypassing the intervention.
+\end{itemize}
+
+\textbf{Multi-Pathway Evaluation.} At each anchor state, we measure five distinct causal pathways: (i) multi-step dynamics rollout MSE at horizons $H{=}1$ and $H{=}3$ against clean rollouts; (ii) reward head shift MSE ($\Delta R$) and Q-value shift MSE ($\Delta Q$) in TD-MPC2; (iii) open-loop planning decision flip rate (fraction of anchor states where the planner's top action changes under erasure) and planning regret (clean objective score of the clean plan minus the erased plan); (iv) \textbf{closed-loop receding-horizon MPPI return} in MuJoCo; and (v) donor-recipient interchange correlation (replacing $z$'s concept component with a donor state's component and measuring Spearman $\rho$ with policy/Q shifts).
+
+\textbf{Quadratic/Quantile-Basis LEACE vs.\ Adversarial MLP Erasure.} To test whether Q2a concepts are truly epiphenomenal or nonlinearly redundant, we expand scalar/vector concepts $v$ into a rich nonlinear feature basis $\phi(v) = [v,\, v^2,\, v^3,\, \mathbb{I}(v \le q_1), \dots, \mathbb{I}(v \le q_4)]$ (pairwise interactions included for 2D concepts, rank $r{=}13$ on Reacher and $r{=}6$ on Cheetah) and apply closed-form LEACE to $\phi(v)$, calibrated against rank-$r$ \texttt{Rand-PCA} nulls. We compare this against gradient-based adversarial MLP erasure (minimax linear+MLP probe adversary).
+
+\section{Experimental Setup}
+
+We audit three frozen pretrained world-model families spanning continuous control and visual manipulation, executing all 20 main runs and 3 targeted ablations on a single 24\,GB Apple Silicon M5 MacBook Air with zero model pretraining:
+\begin{itemize}
+  \item \textbf{TD-MPC2 (Continuous Control, 18 runs):} Official pretrained 5M-parameter checkpoints across 3 DeepMind Control tasks (\texttt{cheetah-run}, 7 concepts; \texttt{reacher-easy}, 3 concepts; \texttt{pendulum-swingup}, 2 concepts), 3 official seeds (seeds 1, 2, 3), and 2 representation sites (\texttt{post\_simnorm} and \texttt{pre\_simnorm}), with $M{=}50$ \texttt{Rand-PCA} nulls per concept.
+  \item \textbf{LeWM (Dense Visual JEPA, PushT):} Frozen pretrained LeWM checkpoint (dense 192-dim latent) evaluated on 5 PushT physical concepts (\texttt{block\_pos}, \texttt{block\_angle}, \texttt{agent\_pos}, \texttt{agent\_to\_block}, \texttt{agent\_vel}) with $M{=}50$ \texttt{Rand-PCA} nulls across H1/H3 rollouts and CEM planning.
+  \item \textbf{DINO-WM (Spatial-Patch Visual JEPA, PushT):} Frozen pretrained DINO-WM checkpoint (spatial patch tokens pooled for linear erasure and projected back into token space) evaluated on the same 5 PushT concepts, augmented with a high-resolution CEM ablation ($M{=}24$ anchors, $K_c{=}8$ candidates, 10 \texttt{Rand-PCA} draws, 4.17\% flip resolution) accelerated $1.54\times$ on CPU via exact \texttt{scaled\_dot\_product\_attention} ($\max|\Delta| = 6.09 \times 10^{-5}$).
+\end{itemize}
+
+\section{Main Experimental Results}
+
+\subsection{Linear Decodability Does Not Guarantee Causal Load-Bearingness}
+
+Table~\ref{tab:main} and Figure~\ref{fig:quadrant} summarize all 22 physical concepts across the three world-model families. Every single concept in TD-MPC2 exhibits near-ceiling linear decodability ($R^2_{\text{lin}} \in [0.951, 0.999]$, selectivity $S \in [0.904, 0.994]$), and trace-constrained LEACE drives held-out linear decodability strictly to zero ($p_{\text{Lin}} \in [-0.050, 0.000]$) in every run. Despite uniformly high linear decodability, causal reliance diverges dramatically:
+
+\begin{table*}[!htbp]
+\centering
+\caption{\textbf{Multi-pathway decodability and causal erasure audit across 22 physical concepts.} All $\CES$ values are standardized against variance-matched \texttt{Rand-PCA} nulls (TD-MPC2: 3-seed means in \texttt{post\_simnorm}, 50 nulls; LeWM: 50 nulls; DINO-WM: H1 dynamics + Ablation 3 high-res CEM, 10 nulls). Bold indicates $|\CES| \ge 2.0$.}
+\label{tab:main}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccccl}
+\toprule
+\textbf{Model / Task} & \textbf{Concept} & $k$ & $R^2_{\text{lin}}$ & $S$ & $p_{\text{NL}}$ & \textbf{Dyn $\CES$} & \textbf{Flip $\CES$} & \textbf{Reg $\CES$} & \textbf{Q/Rew $\CES$} & $\SR$ & \textbf{Quadrant} \\
+\midrule
+\multicolumn{12}{l}{\textit{TD-MPC2 (Continuous Control, \texttt{post\_simnorm}, 3-seed mean)}} \\
+Cheetah-run & \texttt{forward\_vel} & 1 & 0.989 & 0.982 & 0.976 & \textbf{+7.47} & \textbf{+2.40} & \textbf{+3.69} & \textbf{+34.57} & 0.744 & Q1 (Dual) \\
+Cheetah-run & \texttt{torso\_pitch} & 1 & 0.975 & 0.973 & 0.957 & \textbf{+5.75} & \textbf{+2.36} & \textbf{+2.60} & \textbf{+55.72} & 0.635 & Q1 (Dual) \\
+Cheetah-run & \texttt{joint\_vel} & 6 & 0.966 & 0.964 & 0.927 & \textbf{+6.33} & $-0.70$ & $+1.72$ & $-1.35$ & 0.307 & Q1 (Dyn-only) \\
+Cheetah-run & \texttt{torso\_ang\_vel} & 1 & 0.970 & 0.969 & 0.955 & \textbf{+2.63} & $+0.94$ & $+1.07$ & \textbf{+3.92} & 0.499 & Q1 (Dyn/Q) \\
+Cheetah-run & \texttt{back\_leg\_pos} & 3 & 0.976 & 0.973 & 0.956 & \textbf{+2.40} & $+1.38$ & $+1.84$ & \textbf{+3.45} & 0.563 & Q1 (Dyn/Q) \\
+Cheetah-run & \texttt{torso\_height} & 1 & 0.962 & 0.961 & 0.960 & $+1.15$ & $-0.75$ & $-0.01$ & $+0.09$ & 0.353 & \textbf{Q2a (Inert)} \\
+Cheetah-run & \texttt{front\_leg\_pos} & 3 & 0.978 & 0.977 & 0.957 & $+1.29$ & $+0.72$ & $-0.20$ & $+3.82^\dagger$ & 0.523 & \textbf{Q2a (Inert)} \\
+\midrule
+Reacher-easy & \texttt{joint\_pos} & 2 & 0.988 & 0.988 & 0.907 & \textbf{+10.58} & $+1.86$ & $+0.01$ & \textbf{+2.04} & $-0.334$ & Q1 (Dyn-only) \\
+Reacher-easy & \texttt{to\_target} & 2 & 0.951 & 0.951 & 0.905 & \textbf{+8.28} & \textbf{+2.00} & \textbf{+5.72} & \textbf{+2.33} & $-1.375$ & Q1 (Dual) \\
+Reacher-easy & \texttt{joint\_vel} & 2 & 0.955 & 0.955 & 0.777 & $-0.61$ & $-2.09$ & $-0.97$ & $-0.31$ & $-5.867$ & \textbf{Q2a (Inert)} \\
+\midrule
+Pendulum & \texttt{pole\_angle} & 2 & 0.999 & 0.904 & 0.999 & \textbf{+4.33} & $+0.45$ & $+0.87$ & \textbf{+4.47} & 0.420 & Q1 (Dyn/Q) \\
+Pendulum & \texttt{ang\_vel} & 1 & 0.999 & 0.994 & 0.999 & \textbf{+2.54} & $-0.70$ & $+1.33$ & $-0.51$ & 0.915 & Q1 (Dyn-only) \\
+\midrule
+\multicolumn{12}{l}{\textit{LeWM (Dense Visual JEPA, PushT)}} \\
+PushT & \texttt{block\_pos} & 2 & 0.915 & 0.915 & 0.871 & \textbf{+4.21} & $+1.09$ & $+0.48$ & --- & 0.085 & Q1 (Dyn-only) \\
+PushT & \texttt{block\_angle} & 2 & 0.518 & 0.518 & 0.362 & \textbf{+3.63} & $+0.77$ & $+0.82$ & --- & 0.141 & Q1 (Dyn-only) \\
+PushT & \texttt{agent\_pos} & 2 & 0.803 & 0.803 & 0.727 & $-0.64$ & \textbf{+3.05} & \textbf{+2.98} & --- & 0.237 & Q1 (Plan-only) \\
+PushT & \texttt{agent\_to\_block} & 2 & 0.632 & 0.632 & 0.428 & $-0.97$ & $+1.61$ & \textbf{+3.26} & --- & 0.168 & Q1 (Plan-only) \\
+PushT & \texttt{agent\_vel} & 2 & $-0.251$ & $-0.251$ & 0.129 & \textbf{+3.04} & $+1.82$ & \textbf{+13.83} & --- & $-0.041$ & \textbf{Q3 (Non-dec.)} \\
+\midrule
+\multicolumn{12}{l}{\textit{DINO-WM (Spatial-Patch Visual JEPA, PushT; HiRes CEM $M{=}24, K_c{=}8$, $p{=}1.00$ across all 5 concepts)}} \\
+PushT & \texttt{block\_pos} & 2 & 0.856 & 0.856 & 0.174 & \textbf{+4.19} & \textbf{+3.37} & \textbf{+5.45} & --- & 0.352 & Q1 (Dual) \\
+PushT & \texttt{agent\_pos} & 2 & 0.690 & 0.690 & 0.122 & \textbf{+4.17} & \textbf{+4.28} & \textbf{+6.51} & --- & 0.274 & Q1 (Dual) \\
+PushT & \texttt{agent\_to\_block} & 2 & 0.151 & 0.151 & 0.059 & $+0.91$ & \textbf{+2.12} & \textbf{+2.90} & --- & 0.088 & \textbf{Q3 (Non-dec.)} \\
+PushT & \texttt{block\_angle} & 2 & 0.012 & 0.012 & $-0.130$ & $+0.42$ & \textbf{+2.32} & \textbf{+5.02} & --- & $-0.029$ & \textbf{Q3 (Non-dec.)} \\
+PushT & \texttt{agent\_vel} & 2 & 0.074 & 0.074 & 0.031 & \textbf{+4.52} & \textbf{+4.67} & \textbf{+13.27} & --- & 0.014 & \textbf{Q3 (Non-dec.)} \\
+\bottomrule
+\multicolumn{12}{l}{\footnotesize $^\dagger$ \texttt{front\_leg\_pos} Q-shift mean is driven by a single seed outlier (mean $p_{\text{exceeds}}{=}0.65$; dynamics and planning $\CES \le 1.29$).}
+\end{tabular}}
+\end{table*}
+
+\textbf{Q2a Linearly Inert Concepts.} Three highly decodable TD-MPC2 concepts fall cleanly into Q2a: \texttt{reacher-easy} \texttt{joint\_vel} ($R^2{=}0.955$, $p_{\text{NL}}{=}0.777$) has \emph{strictly negative} $\CES$ across all five pathways (H3 $-0.61$, Flip $-2.09$, Regret $-0.97$, Reward $-0.40$, Q $-0.31$), and \texttt{cheetah-run} \texttt{torso\_height} ($R^2{=}0.962$, $p_{\text{NL}}{=}0.960$) remains indistinguishable from matched nulls ($\text{H3}=+1.15$, $\text{Flip}=-0.75$, $\text{Q}=+0.09$). In stark contrast, \texttt{forward\_vel} ($R^2{=}0.989$) and \texttt{torso\_pitch} ($R^2{=}0.975$) exhibit massive causal impacts across dynamics ($\CES{=}+7.47, +5.75$), planning regret ($+3.69, +2.60$), and Q-values ($+34.57, +55.72$). Thus, two variables with nearly identical probe $R^2$ ($0.962$ vs.\ $0.975$) differ by orders of magnitude in causal load-bearingness.
+
+\textbf{Q3 Non-Decodable Causal Concepts.} Conversely, in both PushT JEPA models, \texttt{agent\_vel} has near-zero or negative linear probe $R^2$ ($-0.251$ in LeWM; $+0.074$ in DINO-WM), yet erasing its empirical cross-covariance direction produces the single largest planning regret shift in both models ($\CES{=}+13.83$ in LeWM; $+13.27, p{=}1.00$ in DINO-WM). Similarly, \texttt{block\_angle} ($R^2{=}0.012$) and \texttt{agent\_to\_block} ($R^2{=}0.151$) in DINO-WM are linearly non-decodable from pooled tokens yet yield strong CEM planning regret ($\CES{=}+5.02, +2.90$, both $p{=}1.00$). This demonstrates that LEACE's cross-covariance subspace can intersect high-leverage latent directions even when linear regression fails to generalize out-of-sample, reinforcing that probing alone misses critical causal structure.
+
+\subsection{Dynamics--Planning Double Dissociation Across Architectures}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.74\linewidth]{figures/fig2_dynamics_vs_planning.pdf}
+  \caption{\textbf{Causal dissociation between dynamics rollout error and downstream planning.} \textbf{(A)} In TD-MPC2, \texttt{Reacher joint\_pos} ($\text{H3}=+10.6$, $\text{Regret}=+0.0$) and \texttt{Cheetah joint\_vel} ($\text{H3}=+6.3$, $\text{Regret}=+1.7$) are dynamics-only, whereas \texttt{to\_target} and \texttt{forward\_vel} are dual load-bearing. \textbf{(B)} Dense-latent LeWM PushT exhibits a clean double dissociation: block state drives dynamics rollouts while agent geometry drives CEM planning. Spatial-patch DINO-WM couples both pathways.}
+  \label{fig:dissoc}
+\end{figure}
+
+Auditing dynamics rollouts and downstream planning separately uncovers a striking structural dissociation (Figure~\ref{fig:dissoc}):
+\begin{itemize}
+  \item \textbf{TD-MPC2 (Dynamics-Only vs.\ Dual Load-Bearing):} Erasing \texttt{reacher-easy} \texttt{joint\_pos} triggers the largest dynamics rollout error in the entire TD-MPC2 suite ($\CES_{\text{H3}}{=}+10.58$, $p{=}1.00$), yet produces zero MPPI planning regret ($\CES_{\text{Reg}}{=}+0.01$). Similarly, \texttt{cheetah-run} \texttt{joint\_vel} severely disrupts dynamics ($\CES_{\text{H3}}{=}+6.33$) while leaving MPPI flip rate ($-0.70$), reward ($-1.52$), and Q-value ($-1.35$) below null. Conversely, \texttt{to\_target} ($\text{H3}=+8.28$, $\text{Regret}=+5.72$) and \texttt{forward\_vel} ($\text{H3}=+7.47$, $\text{Regret}=+3.69$, $\text{Q}=+34.57$) are load-bearing across both dynamics and planning.
+  \item \textbf{LeWM vs.\ DINO-WM Double Dissociation on PushT:} In dense-latent LeWM, erasing \texttt{block\_pos} or \texttt{block\_angle} strongly degrades forward dynamics rollouts ($\CES_{\text{H3}}{=}+4.21, +3.63$) while leaving CEM planning regret near null ($+0.48, +0.82$). Conversely, erasing \texttt{agent\_pos} or \texttt{agent\_to\_block} leaves dynamics rollouts unharmed ($\CES_{\text{H3}}{=}-0.64, -0.97$) yet strongly disrupts CEM planning ($\CES_{\text{Flip}}{=}+3.05$, $\CES_{\text{Reg}}{=}+3.26$). In spatial-patch DINO-WM, this double dissociation disappears: both \texttt{block\_pos} and \texttt{agent\_pos} are strongly load-bearing in \emph{both} dynamics ($\CES_{\text{H1}}{=}+4.19, +4.17$) and high-resolution CEM planning ($\CES_{\text{Reg}}{=}+5.45, +6.51$, $p{=}1.00$). We attribute this contrast to representation geometry: spatial patch tokens preserve localized object and effector geometry across both predictor and goal-distance cost, whereas LeWM's global dense bottleneck factorizes transition-relevant block kinematics from goal-matching agent geometry.
+\end{itemize}
+
+\subsection{Autoregressive Latent Self-Repair and Closed-Loop MPPI Collapse}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.74\linewidth]{figures/fig3_self_repair_mppi.pdf}
+  \caption{\textbf{Autoregressive latent self-repair explains Regime 1 survival vs.\ Regime 2 closed-loop MPPI collapse.} \textbf{(A)} 1-step linear self-repair $\SR$ reaches $0.91$ on \texttt{Pendulum ang\_vel}, $0.74$ on \texttt{Cheetah forward\_vel}, and $0.64$ on \texttt{Cheetah torso\_pitch}. \textbf{(B)} In closed-loop receding-horizon MPPI (Ablation 1, 3-seed means), single-step Regime 1 erasure is buffered on high-repair concepts (\texttt{torso\_pitch}: $600.2$), whereas persistent Regime 2 scrubbing collapses return ($158.4$, $\CES{=}+2.92, p{=}1.00$).}
+  \label{fig:selfrepair}
+\end{figure}
+
+Why do several strongly load-bearing Q1 concepts show modest open-loop planning flip rates under single-step Regime 1 erasure? Figure~\ref{fig:selfrepair}A reveals the mechanism: \textbf{autoregressive latent self-repair}. After LEACE reduces linear decodability to $R^2 \le 0$ at $t_0$, a single step of the frozen dynamics model $\hat{z}_{t_0+1} = f_\theta(\tilde{z}_{t_0}, a_{t_0})$ linearly regenerates the erased variable to $\SR = 0.915$ on \texttt{pendulum-swingup} \texttt{ang\_vel} ($0.952$ in \texttt{pre\_simnorm}), $0.744$ on \texttt{cheetah-run} \texttt{forward\_vel}, and $0.635$ on \texttt{cheetah-run} \texttt{torso\_pitch}. In \texttt{pendulum-swingup} \texttt{ang\_vel}, switching from Regime 1 to Regime 2 increases the MPPI decision flip rate from $0.17 \to 0.46$ (\texttt{post\_simnorm}) and $0.15 \to 0.76$ (\texttt{pre\_simnorm}).
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Ablation 1: Full closed-loop receding-horizon MPPI returns (3-seed means, 5 episodes/regime vs.\ 5-draw \texttt{Rand-PCA} null).} Persistent Regime 2 scrubbing defeats self-repair and collapses control on Q1 concepts, while Regime 1 leaves Q2a concepts at clean baseline.}
+\label{tab:mppi}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+\textbf{Task / Site} & \textbf{Concept} & \textbf{Clean} & \textbf{Rand-PCA} & \textbf{LEACE R1} & \textbf{R1 $\CES$ ($p$)} & \textbf{LEACE R2} & \textbf{R2 $\CES$ ($p$)} \\
+\midrule
+Reacher (\texttt{pre}) & \texttt{to\_target} (Q1) & 987.4 & 893.4 & \textbf{18.5} & \textbf{+10.42} (1.00) & \textbf{115.9} & \textbf{+9.40} (1.00) \\
+Reacher (\texttt{pre}) & \texttt{joint\_vel} (Q2a) & 987.4 & 966.1 & 963.4 & $+0.75$ (0.47) & 924.5 & \textbf{+2.23} (0.87) \\
+Reacher (\texttt{post}) & \texttt{to\_target} (Q1) & 987.4 & 892.9 & \textbf{177.6} & \textbf{+6.18} (1.00) & \textbf{51.3} & \textbf{+7.35} (1.00) \\
+Reacher (\texttt{post}) & \texttt{joint\_vel} (Q2a) & 987.4 & 977.4 & 983.1 & $+1.44$ (0.40) & \textbf{690.0} & \textbf{+56.76} (1.00) \\
+\midrule
+Cheetah (\texttt{post}) & \texttt{forward\_vel} (Q1) & 906.1 & 696.9 & \textbf{413.6} & $+1.50$ (0.93) & \textbf{267.6} & \textbf{+2.23} (1.00) \\
+Cheetah (\texttt{post}) & \texttt{torso\_pitch} (Q1) & 906.1 & 696.9 & 600.2 & $+0.47$ (0.73) & \textbf{158.4} & \textbf{+2.92} (1.00) \\
+Cheetah (\texttt{post}) & \texttt{torso\_height} (Q2a) & 906.1 & 730.3 & 884.1 & $-0.92$ (0.20) & 529.4 & $+1.12$ (0.87) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+To verify that our open-loop diagnostics predict real closed-loop control behavior, Ablation 1 runs full receding-horizon MPPI inside MuJoCo (Table~\ref{tab:mppi}, Figure~\ref{fig:selfrepair}B). The results confirm all three predictions:
+\begin{enumerate}
+  \item \textbf{Q1 Collapse:} Erasing \texttt{reacher-easy} \texttt{to\_target} (zero self-repair, $\SR < 0$) collapses closed-loop MPPI return from $987.4$ to $18.5$ (\texttt{pre\_simnorm}, $\CES{=}+10.42, p{=}1.00$) and $51.3$ (\texttt{post\_simnorm} R2, $\CES{=}+7.35, p{=}1.00$), versus $893.4$ for \texttt{Rand-PCA}.
+  \item \textbf{Self-Repair Buffering vs.\ Regime 2 Collapse:} On \texttt{cheetah-run} \texttt{torso\_pitch} ($\SR{=}0.635$), Regime 1 retains $600.2$ return ($\CES{=}+0.47, p{=}0.73$), but blocking self-repair via Regime 2 collapses return to $158.4$ ($\CES{=}+2.92, p{=}1.00$; seeds 1 and 2 drop to $19.2$ and $23.3$). Likewise, \texttt{forward\_vel} drops from $413.6$ (R1) to $267.6$ (R2, $\CES{=}+2.23, p{=}1.00$).
+  \item \textbf{Q2a Closed-Loop Confirmation:} On \texttt{cheetah-run} \texttt{torso\_height} and \texttt{reacher-easy} \texttt{joint\_vel}, Regime 1 remains at clean baseline ($884.1$ and $983.1$, $\CES \le 1.44$). Notably, persistent Regime 2 scrubbing on \texttt{reacher-easy} \texttt{joint\_vel} (\texttt{post\_simnorm}) drops return to $690.0$ ($\CES{=}+56.76, p{=}1.00$), showing that even linearly inert concepts accumulate subtle compounding drift if scrubbed at every single imagined step.
+\end{enumerate}
+
+\section{Targeted Mechanistic Ablations and Guardrails}
+
+\subsection{Proving Q2a Nonlinear Redundancy via Quadratic/Quantile-Basis LEACE}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.74\linewidth]{figures/fig4_nonlinear_q2a.pdf}
+  \caption{\textbf{Ablation 2: Quadratic + Quantile-Basis LEACE resolves Q2a concepts as nonlinearly redundant.} Expanding linear LEACE to quadratic and quantile features ($r{=}13$ on Reacher, $r{=}6$ on Cheetah) drops nonlinear recoverability $p_{\text{NL}}$ \textbf{(A)}, triggers a \textbf{38$\times$ H3 rollout error spike} on linearly inert \texttt{Reacher joint\_vel} \textbf{(B)}, and collapses closed-loop policy return well below rank-matched \texttt{Rand-PCA} nulls \textbf{(C)}.}
+  \label{fig:nonlinear}
+\end{figure}
+
+Every Q2a concept in Table~\ref{tab:main} retains high post-LEACE nonlinear recoverability ($p_{\text{NL}} = 0.777$ on \texttt{Reacher joint\_vel}, $0.960$ on \texttt{Cheetah torso\_height}). Does the world model actually \emph{use} those nonlinear copies, or are Q2a concepts genuinely epiphenomenal? Ablation 2 answers this directly by comparing linear LEACE, closed-form \textbf{Quadratic + Quantile-Basis LEACE}, and gradient-based \textbf{Adversarial MLP erasure} against rank-matched \texttt{Rand-PCA} nulls (Table~\ref{tab:nonlinear}, Figure~\ref{fig:nonlinear}).
+
+\begin{table*}[!htbp]
+\centering
+\caption{\textbf{Ablation 2: Linear LEACE vs.\ Quadratic/Quantile-Basis LEACE vs.\ Adversarial MLP erasure (3-seed means, \texttt{post\_simnorm}).} Clean policy $\pi$ baselines: $985.5$ (\texttt{reacher-easy}), $396.3$ (\texttt{cheetah-run}).}
+\label{tab:nonlinear}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+\textbf{Task / Concept} & \textbf{Method} & \textbf{Rank $r$} & $p_{\text{Lin}}$ & $p_{\text{NL}}$ & \textbf{H3 MSE} & \textbf{Null H3} & \textbf{Flip} & \textbf{Policy $\pi$} & \textbf{Null $\pi$} \\
+\midrule
+Reacher \texttt{joint\_vel} (Q2a) & Linear LEACE & 2 & 0.000 & 0.770 & 0.0002 & 0.0004 & 0.349 & 878.7 & 914.2 \\
+Reacher \texttt{joint\_vel} (Q2a) & \textbf{Quad/Quant LEACE} & 13 & 0.000 & \textbf{0.455} & \textbf{0.0076} & 0.0015 & \textbf{0.906} & \textbf{378.9} & 725.5 \\
+Reacher \texttt{joint\_vel} (Q2a) & Adversarial MLP & --- & 0.955 & 0.907 & 0.0006 & 0.0004 & 0.448 & 891.5 & 914.2 \\
+\midrule
+Reacher \texttt{to\_target} (Q1) & Linear LEACE & 2 & $-0.021$ & 0.805 & 0.0074 & 0.0015 & 0.891 & 487.4 & 826.7 \\
+Reacher \texttt{to\_target} (Q1) & \textbf{Quad/Quant LEACE} & 13 & 0.000 & \textbf{0.272} & \textbf{0.0173} & 0.0018 & \textbf{0.964} & \textbf{212.0} & 664.6 \\
+\midrule
+Cheetah \texttt{torso\_height} (Q2a) & Linear LEACE & 1 & $-0.011$ & 0.962 & 0.0038 & 0.0027 & 0.474 & 268.1 & 340.8 \\
+Cheetah \texttt{torso\_height} (Q2a) & \textbf{Quad/Quant LEACE} & 6 & 0.000 & 0.932 & \textbf{0.0087} & 0.0058 & 0.792 & \textbf{169.9} & 253.0 \\
+\midrule
+Cheetah \texttt{forward\_vel} (Q1) & Linear LEACE & 1 & $-0.044$ & 0.972 & 0.0073 & 0.0028 & 0.760 & 328.0 & 341.3 \\
+Cheetah \texttt{forward\_vel} (Q1) & \textbf{Quad/Quant LEACE} & 6 & 0.000 & 0.951 & 0.0079 & 0.0052 & 0.823 & 314.4 & 273.4 \\
+Cheetah \texttt{forward\_vel} (Q1) & Adversarial MLP & --- & 0.990 & 0.978 & 0.0107 & 0.0033 & 0.844 & 173.5 & 324.3 \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+The results deliver a decisive mechanistic proof:
+\begin{itemize}
+  \item \textbf{Q2a Concepts Are Nonlinearly Redundant, Not Epiphenomenal:} On \texttt{reacher-easy} \texttt{joint\_vel}, linear LEACE leaves rollout MSE at $0.0002$ (below null) and policy return at $878.7$. Expanding to Quadratic/Quantile LEACE ($r{=}13$) drops nonlinear recoverability from $0.770 \to 0.455$, triggers a \textbf{38$\times$ spike in H3 rollout MSE} ($0.0002 \to 0.0076$, $5\times$ above rank-13 \texttt{Rand-PCA} null $0.0015$), pushes flip rate from $0.349 \to 0.906$ (null $0.770$), and collapses policy return to $378.9$ (vs.\ null $725.5$). The exact same pattern holds on \texttt{cheetah-run} \texttt{torso\_height}: Quad/Quant LEACE ($r{=}6$) pushes H3 MSE to $0.0087$ (null $0.0058$) and drops policy return from $268.1 \to 169.9$ (null $253.0$).
+  \item \textbf{Honest Negative on Adversarial MLP Erasure:} Gradient-based adversarial MLP erasure completely fails linear guardedness ($p_{\text{Lin}} = 0.955$ on Reacher, $0.990$ on Cheetah) because minimax optimization with norm penalties perturbs high-leverage directions without zeroing cross-covariance. Closed-form polynomial/quantile LEACE strictly dominates adversarial erasure on both guardedness ($p_{\text{Lin}} = 0.000$) and interpretability.
+\end{itemize}
+
+\subsection{Manifold Guardrails and the Honest Negative on SPLICE}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.74\linewidth]{figures/fig5_guardrails_splice.pdf}
+  \caption{\textbf{Manifold compliance and the honest negative on SPLICE.} \textbf{(A)} Trace-constrained LEACE keeps held-out median Mahalanobis distance ratio strictly $\le 1.000$ across all 20 runs and 3 world-model families. \textbf{(B)} Under correlated physical kinematics, subspace-preserving SPLICE provides zero off-diagonal concept preservation gain over standard LEACE ($\Delta R^2 = -0.001$ TD-MPC2, $-0.026$ LeWM, $-0.081$ DINO-WM).}
+  \label{fig:guardrails}
+\end{figure}
+
+\textbf{Strictly In-Manifold Interventions.} A common objection to latent interventions is that projections push activations off the learned data manifold, making downstream degradation an OOD artifact. Figure~\ref{fig:guardrails}A confirms that trace-constrained LEACE achieves held-out median Mahalanobis ratio $\text{median}(d_{\text{LEACE}})/\text{median}(d_{\text{clean}}) \le 1.000$ across \textbf{all 20 main runs} (TD-MPC2: $0.931$--$0.999$; LeWM: $0.996$; DINO-WM: $1.000$). Thus, the observed rollout and planning failures cannot be explained away as OOD drift.
+
+\textbf{Honest Negative on SPLICE.} Because physical state variables are kinematically correlated (e.g., torso pitch and forward velocity in Cheetah; block position and agent-to-block vector in PushT), we tested whether SPLICE \citep{splice2025} improves off-diagonal preservation of non-target concepts. Figure~\ref{fig:guardrails}B shows a clean negative result: mean off-diagonal $R^2$ under SPLICE is $0.942$ vs.\ $0.942$ ($\Delta{=}-0.001$) on TD-MPC2, $0.388$ vs.\ $0.415$ ($\Delta{=}-0.026$) on LeWM, and $0.119$ vs.\ $0.200$ ($\Delta{=}-0.081$) on DINO-WM. Furthermore, on TD-MPC2 \texttt{torso\_pitch}, SPLICE degrades closed-loop policy return more severely than LEACE ($59.9$ vs.\ $325.0$). When auxiliary concepts are physically coupled rather than independent categorical attributes, forcing exact orthogonality to auxiliary subspaces requires larger oblique tilts that offer no collateral preservation benefit.
+
+\subsection{Representation Sites and Checkpoint Quality Diagnostics}
+
+Comparing \texttt{pre\_simnorm} and \texttt{post\_simnorm} across all 18 TD-MPC2 runs confirms that our quadrant assignments are invariant to the SimNorm bottleneck: \texttt{torso\_height}, \texttt{front\_leg\_pos}, and \texttt{reacher-easy} \texttt{joint\_vel} remain Q2a at both sites, while \texttt{forward\_vel}, \texttt{torso\_pitch}, \texttt{to\_target}, and \texttt{pole\_angle} remain Q1. Finally, our audit incidentally revealed a practical diagnostic utility: official TD-MPC2 \texttt{pendulum-swingup} seed 2 is severely under-converged (clean H1 MSE $= 0.0185$, clean policy return $= 50.0$, compared to $1.49 \times 10^{-6}$ / $866.0$ on seed 1 and $6.70 \times 10^{-7}$ / $803.1$ on seed 3). Reporting both 3-seed means and converged seed-1/3 subsets ensures transparent statistical reporting (Appendix~B).
+
+\section{Discussion, Limitations, and Conclusion}
+
+\textbf{An Actionable Auditing Protocol.} Our findings motivate a four-step standard for world-model interpretability: (1) report Hewitt--Liang selectivity $S$ alongside post-LEACE nonlinear recoverability $p_{\text{NL}}$ rather than raw linear $R^2$; (2) calibrate interventions against variance-matched \texttt{Rand-PCA} nulls rather than isotropic \texttt{Rand-Rank} projections; (3) test dynamics rollouts and planning separately under both single-step (Regime 1) and persistent scrubbing (Regime 2) to expose dynamics--planning dissociations and self-repair; and (4) apply Quadratic/Quantile-Basis LEACE whenever a decodable concept appears linearly inert.
+
+\textbf{Limitations.} First, our study audits frozen pretrained checkpoints (3 official seeds on TD-MPC2; single released checkpoints on LeWM and DINO-WM) without training new world models from scratch. Second, our laptop-only compute budget constrains horizon lengths ($H{=}3$ rollouts, $M{=}24$ high-res DINO-WM CEM anchors, and 5 closed-loop MPPI episodes per seed/regime); scaling to longer horizons and multi-seed visual JEPA checkpoints is a natural next step. Third, while Quadratic/Quantile-Basis LEACE dramatically reduces $p_{\text{NL}}$ on 2D concepts, higher-order redundancy persists on 1D coupled concepts such as \texttt{cheetah-run} \texttt{torso\_height} ($p_{\text{NL}}: 0.962 \to 0.932$), motivating kernelized or spline-basis extensions.
+
+\textbf{Conclusion.} Linear decodability is neither necessary nor sufficient for causal load-bearingness in action-conditioned latent world models. Across TD-MPC2, LeWM, and DINO-WM, closed-form trace-constrained LEACE calibrated against \texttt{Rand-PCA} nulls uncovers linearly inert yet nonlinearly redundant concepts (Q2a), non-decodable yet high-leverage directions (Q3), architectural double dissociations between dynamics and planning, and autoregressive self-repair that masks single-step erasure until defeated by persistent scrubbing---providing a rigorous, laptop-reproducible foundation for causal interpretability in world models.
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+
+\section{Mathematical Details of Trace-Constrained LEACE, SPLICE, and Basis Expansion}
+
+\subsection{Trace-Constrained LEACE}
+Let $Z \in \R^{N \times d}$ be training latents with sample mean $\mu_z$ and regularized covariance $\Sigma_{zz} = \frac{1}{N-1}(Z - \mu_z)^\top (Z - \mu_z) + \lambda I_d$ ($\lambda = 10^{-5}$). Let $\Sigma_{zv} = \frac{1}{N-1}(Z - \mu_z)^\top (V - \mu_v) \in \R^{d \times k}$. Writing the symmetric square root $\Sigma_{zz}^{1/2}$ via eigendecomposition, the whitened concept subspace is $W = \Sigma_{zz}^{-1/2} \Sigma_{zv}$, with thin SVD $W = U_W S_W V_W^\top$ retaining singular values $> 10^{-6} \max(S_W)$. The exact LEACE oblique projector is:
+\begin{equation}
+  P_{\text{LEACE}} = I_d - \Sigma_{zz}^{1/2} U_W U_W^\top \Sigma_{zz}^{-1/2}.
+\end{equation}
+To prevent variance contraction from shifting LayerNorm/SimNorm operating regimes, we compute the post-projection training trace $\tau_{\text{post}} = \Tr(P_{\text{LEACE}} \Sigma_{zz} P_{\text{LEACE}}^\top)$ and rescale:
+\begin{equation}
+  \tilde{z} = \mu_z + \sqrt{\frac{\Tr(\Sigma_{zz})}{\tau_{\text{post}}}}\, P_{\text{LEACE}}(z - \mu_z).
+\end{equation}
+This preserves exact linear guardedness ($\Cov(\tilde{z}, v) = 0$) while matching total second-moment energy to clean latents.
+
+\subsection{Variance-Matched \texttt{Rand-PCA} Null Calibration}
+Given the top-$K_{\text{PCA}}$ eigenvectors $Q_K \in \R^{d \times K_{\text{PCA}}}$ capturing $95\%$ of training variance, each null draw $m \in \{1, \dots, M\}$ samples an isotropic random matrix $G^{(m)} \in \R^{K_{\text{PCA}} \times k}$ with i.i.d.\ $\mathcal{N}(0,1)$ entries, forms $B^{(m)} = Q_K G^{(m)}$, constructs the oblique projector $P_{\text{null}}^{(m)} = I_d - \Sigma_{zz}^{1/2} \Pi_{\text{col}(\Sigma_{zz}^{-1/2} B^{(m)})} \Sigma_{zz}^{-1/2}$, and applies identical trace-preserving rescaling. We report both the parametric z-score $\CES = (\mathcal{L}_{\text{LEACE}} - \mu_{\text{null}})/\sigma_{\text{null}}$ and the non-parametric exceedance rate $p_{\text{exceeds}}$.
+
+\subsection{Quadratic and Quantile-Basis Feature Expansion}
+For Ablation 2, each scalar concept coordinate $v_j$ is standardized to zero mean and unit variance and expanded into $[v_j, v_j^2, v_j^3, \mathbb{I}(v_j \le q_{0.2}), \mathbb{I}(v_j \le q_{0.4}), \mathbb{I}(v_j \le q_{0.6}), \mathbb{I}(v_j \le q_{0.8})]$ (plus cross-terms $v_1 v_2$ for 2D concepts). Applying Equation~\eqref{eq:leace} to $\phi(v)$ yields a closed-form rank-$r$ projector ($r{=}13$ on Reacher 2D concepts, $r{=}6$ on Cheetah 1D concepts) that simultaneously erases linear, quadratic, cubic, and piecewise-constant quantile dependencies.
+
+\section{Supplementary Experimental Results}
+
+\subsection{Ablation 3: High-Resolution DINO-WM PushT CEM Planning}
+In our initial DINO-WM PushT evaluation, coarse CEM sampling ($M{=}6, K_c{=}6$) yielded $16.7\%$ flip-rate quantization. Ablation 3 upgrades \texttt{\_DinoWMAttn} to PyTorch's exact \texttt{F.scaled\_dot\_product\_attention} (verified $\max|\Delta| = 6.09 \times 10^{-5}$, $1.54\times$ CPU speedup) and evaluates all 5 PushT concepts at $M{=}24$ anchors, $K_c{=}8$ candidates ($4.17\%$ flip step), and 10 \texttt{Rand-PCA} draws (Table~\ref{tab:dinowm_hires}). Every single PushT concept achieves $p_{\text{exceeds}} = 1.00$ across both flip rate and planning regret.
+
+\begin{table*}[!htbp]
+\centering
+\caption{\textbf{Ablation 3: High-resolution DINO-WM PushT CEM planning ($M{=}24, K_c{=}8$, 10-draw \texttt{Rand-PCA}).} All 5/5 concepts achieve $p_{\text{exceeds}} = 1.00$ on both flip rate and planning regret.}
+\label{tab:dinowm_hires}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+\textbf{Concept} & \textbf{Flip R1} & \textbf{Flip R2} & \textbf{Null Flip} & \textbf{Flip $\CES$ ($p$)} & \textbf{Reg R1} & \textbf{Reg R2} & \textbf{Null Reg} & \textbf{Reg $\CES$ ($p$)} & $\rho_{\text{R1}}$ & $\rho_{\text{R2}}$ \\
+\midrule
+\texttt{block\_pos} & 0.792 & 0.917 & $0.479 \pm 0.093$ & \textbf{+3.37} (1.00) & 0.0290 & 0.0373 & $0.0088 \pm 0.0037$ & \textbf{+5.45} (1.00) & 0.103 & 0.051 \\
+\texttt{agent\_pos} & 0.833 & 0.833 & $0.463 \pm 0.087$ & \textbf{+4.28} (1.00) & 0.0320 & 0.0398 & $0.0082 \pm 0.0036$ & \textbf{+6.51} (1.00) & 0.168 & 0.021 \\
+\texttt{agent\_to\_block} & 0.583 & 0.708 & $0.296 \pm 0.135$ & \textbf{+2.12} (1.00) & 0.0173 & 0.0176 & $0.0056 \pm 0.0040$ & \textbf{+2.90} (1.00) & 0.257 & 0.218 \\
+\texttt{block\_angle} & 0.625 & 0.708 & $0.300 \pm 0.140$ & \textbf{+2.32} (1.00) & 0.0252 & 0.0259 & $0.0055 \pm 0.0039$ & \textbf{+5.02} (1.00) & 0.224 & 0.213 \\
+\texttt{agent\_vel} & 0.708 & 0.833 & $0.300 \pm 0.087$ & \textbf{+4.67} (1.00) & 0.0324 & 0.0442 & $0.0048 \pm 0.0021$ & \textbf{+13.27} (1.00) & 0.087 & 0.036 \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\subsection{TD-MPC2 \texttt{pre\_simnorm} and Pendulum Seed-2 Diagnostic}
+Across \texttt{pre\_simnorm} runs, all quadrant classifications remain consistent with \texttt{post\_simnorm}: \texttt{cheetah-run} \texttt{torso\_height} ($\text{H3}=+0.84$, $\text{Flip}=+0.03$, Q2a), \texttt{front\_leg\_pos} ($\text{H3}=+0.33$, Q2a), \texttt{forward\_vel} ($\text{H3}=+5.65$, $\text{Q}=+31.09$, Q1), \texttt{torso\_pitch} ($\text{H3}=+5.19$, $\text{Q}=+36.72$, Q1), and \texttt{joint\_vel} ($\text{H3}=+3.99$, $\text{Flip}=-1.24$, Q1 dynamics-only). On \texttt{pendulum-swingup}, official seed 2 exhibits clean H1 MSE $= 0.0185$ and policy return $50.0$, whereas converged seeds 1 and 3 achieve clean H1 MSE $1.49 \times 10^{-6}$ / $6.70 \times 10^{-7}$ and strongly confirm \texttt{pole\_angle} as Q1 ($\text{H3}=+8.75, +3.07$ in \texttt{post\_simnorm}; $+13.38, +7.11$ in \texttt{pre\_simnorm}).
+
+\section{Compute Budget and Laptop Reproducibility}
+All 20 main runs (18 TD-MPC2, LeWM PushT, DINO-WM PushT) and all 3 targeted ablations (Ablation 1 closed-loop MPPI, Ablation 2 quadratic/quantile \& adversarial MLP erasure in $1102.2$\,s, and Ablation 3 high-res DINO-WM CEM in $3666.0$\,s) were executed locally on a single fanless 24\,GB Apple Silicon M5 MacBook Air (CPU only, \texttt{MUJOCO\_GL=disabled}, \texttt{SDL\_VIDEODRIVER=dummy}) with zero cloud GPU usage and zero model pretraining. All code, verified JSON results, and figure-generation scripts are modular and deterministic under fixed seeds.
+
+\end{document}
