@@ -3,7 +3,7 @@
 **Vaibhaav Tiwari** · Independent Researcher · `vaibhaavtiwari@gmail.com`  
 *Target Venue:* [ICWM 2027](https://icwm.cc/) · *Compute:* CPU-Only Laptop Reproducible (24 GB MacBook Air, Zero GPUs) · *License:* [MIT](LICENSE)
 
-> **TL;DR:** Linear probing cannot certify whether an action-conditioned world model *actually relies on* a physical state variable for dynamics or planning—and conversely, applying oblique concept erasure to non-decodable variables ($S < 0.20$) triggers finite-sample false positives unless guarded by negative controls. Using closed-form, upper-bound trace-constrained **LEACE** calibrated against eigenvalue-band, distortion-matched **Rand-PCA** nulls across **TD-MPC2**, **LeWM**, and **DINO-WM** (22 physical concepts, 20 main runs, 3 targeted ablations, and post-audit verification diagnostics—100% reproducible on a single 24 GB laptop with zero GPUs), we expose linearly inert concepts (**Q2a**), finite-sample **Q3** artifacts, a **dynamics–planning double dissociation**, and **autoregressive latent self-repair**.
+> **TL;DR:** Linear probing cannot certify whether an action-conditioned world model *actually relies on* a physical state variable for dynamics or planning—and conversely, applying oblique concept erasure to non-decodable variables ($S < 0.20$) triggers finite-sample false positives unless guarded by negative controls. Using closed-form, covariance-contracting **LEACE** calibrated against eigenvalue-band **Rand-PCA** nulls across **TD-MPC2**, **LeWM**, and **DINO-WM** (22 physical concepts, 20 main runs, 3 targeted ablations, and verification diagnostics—100% reproducible on a single 24 GB laptop with zero GPUs), we expose linearly inert concepts (**Q2a**), finite-sample **Q3** artifacts, a **dynamics–planning double dissociation**, **autoregressive latent self-repair**, and exact geometric limits of auxiliary-preserving **SPLINCE**.
 
 **Manuscripts included in `paper/`:**
 - **ICWM 2027 9-page-main-text version:** [`paper/ICWM_2027_Decodable_Neq_Load_Bearing_9p.pdf`](paper/ICWM_2027_Decodable_Neq_Load_Bearing_9p.pdf) ([`main_icwm_9p.tex`](paper/main_icwm_9p.tex)) — Pages 1–9 main text, Page 10 References, Pages 11–12 Appendices.
@@ -26,8 +26,8 @@ We establish two complementary guardrails:
 ```mermaid
 flowchart LR
     A["Frozen World Model<br/>TD-MPC2 / LeWM / DINO-WM"] --> B["Linear Selectivity S(v)<br/>& Nonlinear p_NL(v)"]
-    A --> C["Upper-Bound Trace-Constrained<br/>LEACE Erasure"]
-    A --> D["Distortion-Matched<br/>Rand-PCA Nulls & Neg. Controls"]
+    A --> C["Exact LEACE Erasure<br/>(Loewner-Contracting)"]
+    A --> D["Eigenvalue-Band<br/>Rand-PCA Nulls & Neg. Controls"]
     C --> E["Two-Regime Rollouts<br/>R1 (t0) vs. R2 (every step)"]
     D --> E
     E --> F["5 Causal Pathways<br/>Dyn · R/Q · Interchange · MPPI & CEM"]
@@ -35,7 +35,7 @@ flowchart LR
     F --> G
 ```
 
-**Why `Rand-PCA` nulls are mandatory:** Learned world-model latents have highly anisotropic eigenspectra. Naive isotropic random rank-$k$ nulls (`Rand-Rank`) sit in low-variance noise directions and inflate $z$-scores by $10\times$ to $1000\times$ (e.g., $+155.7$ on linearly inert `torso_height`). All primary **Causal Erasure Scores (CES)** in this repository are standardized against **eigenvalue-band, distortion-matched `Rand-PCA` nulls** matching LEACE's exact training distortion MSE.
+**Why `Rand-PCA` nulls are mandatory:** Learned world-model latents have highly anisotropic eigenspectra. Naive isotropic random rank-$k$ nulls (`Rand-Rank`) sit in low-variance noise directions and inflate $z$-scores by $10\times$ to $1000\times$ (e.g., $+155.7$ on linearly inert `torso_height`). All primary **Causal Erasure Scores (CES)** in this repository are standardized against **eigenvalue-band `Rand-PCA` nulls** matching LEACE's training distortion MSE up to the orthogonal contraction cap ($s \le 1$), corroborated by null-free donor-recipient interchange.
 
 ---
 
@@ -88,14 +88,14 @@ Expanding linear LEACE to a closed-form degree-2 polynomial + 4-quantile feature
 
 ---
 
-### 5. Manifold Guardrails & Honest Negative on SPLINCE
+### 5. Out-of-Sample Geometry & Exact SPLINCE Theory (Propositions 1–2)
 
 <p align="center">
-  <img src="figures/fig5_guardrails_splice.png" alt="Figure 5: Manifold Guardrails and SPLINCE Negative Result" width="90%">
+  <img src="figures/fig5_guardrails_splice.png" alt="Figure 5: Out-of-Sample Mahalanobis Geometry and SPLINCE Negative Result" width="90%">
 </p>
 
-- **Strictly in-manifold:** Across all **20 main runs**, upper-bound trace-constrained LEACE keeps held-out median Mahalanobis distance ratio $\le 1.000$ (TD-MPC2: $0.931$ to $0.999$; LeWM: $0.996$; DINO-WM: $1.000$), ruling out OOD artifacts.
-- **Honest negative on SPLINCE (Holstege et al., NeurIPS 2025):** Under correlated physical kinematics, covariance-preserving SPLINCE degrades off-diagonal preservation even under **frozen clean ridge probes** (ruling out Theorem-2 re-fitting parity): TD-MPC2 Cheetah ($0.852$ constrained / $0.791$ unconstrained vs. $0.894$ LEACE, $\Delta = -0.042$), TD-MPC2 Reacher ($0.803$ vs. $0.834$, $\Delta = -0.030$, pure $\alpha=1.000$), and LeWM PushT ($0.104$ constrained / $0.019$ unconstrained vs. $0.236$ LEACE, $\Delta = -0.131$).
+- **Proposition 1 (Loewner Contraction & Out-of-Sample Geometry):** Exact LEACE inherently satisfies $P_{\text{LEACE}} \Sigma_{zz} P_{\text{LEACE}}^\top = \Sigma_{zz} - S_+ \Pi_U S_+ \preceq \Sigma_{zz}$ identically, whereas SPLINCE's non-symmetric whitened operator inflates covariance trace ($\|I-B\|_2 = 1/\sin\theta > 1$). Evaluated genuinely out-of-sample under test covariance $\Sigma_{zz,\text{test}}$, LEACE stays near $1.00\text{--}1.29$ on Cheetah ($1.001$), Pendulum ($1.011$), and LeWM ($1.291$), while unconstrained SPLINCE inflates OOS Mahalanobis distance further on every coupled task ($1.006$, $1.368$, and $5.710$ vs. $5.098$ on Reacher).
+- **Proposition 2 (Honest Negative on SPLINCE, Holstege et al., NeurIPS 2025):** Under correlated physics, unconstrained SPLINCE strictly worsens frozen clean-readout excess MSE by $1/\sin^2\theta$ relative to LEACE—explaining our empirical negative under **frozen clean ridge probes**: TD-MPC2 Cheetah ($0.852$ constrained / $0.791$ unconstrained vs. $0.894$ LEACE, $\Delta = -0.042$), TD-MPC2 Reacher ($0.803$ vs. $0.834$, $\Delta = -0.030$, pure $\alpha=1.000$), and LeWM PushT ($0.104$ constrained / $0.019$ unconstrained vs. $0.236$ LEACE, $\Delta = -0.131$).
 
 ---
 

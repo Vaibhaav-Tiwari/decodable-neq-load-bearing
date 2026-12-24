@@ -516,57 +516,44 @@ def make_fig4() -> None:
 
 
 # ==============================================================================
-# FIGURE 5: Manifold Guardrails & Honest Negative Result (SPLINCE vs. LEACE)
+# FIGURE 5: Out-of-Sample Mahalanobis Compliance & Honest Negative on SPLINCE
 # ==============================================================================
 def make_fig5() -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 4.5), gridspec_kw={"width_ratios": [1.0, 1.08]})
-    fig.subplots_adjust(top=0.76, bottom=0.18, left=0.14, right=0.97, wspace=0.35)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.6), gridspec_kw={"width_ratios": [1.05, 1.05]})
+    fig.subplots_adjust(top=0.75, bottom=0.18, left=0.14, right=0.97, wspace=0.35)
 
-    td_ratios: Dict[str, List[float]] = {"Pendulum": [], "Reacher": [], "Cheetah": []}
-    for fp in glob.glob("results/tdmpc2/*.json"):
-        d = json.load(open(fp))
-        dom = d["domain"].capitalize()
-        for c, cv in d["concepts"].items():
-            ed = cv["eraser_diagnostics"]
-            td_ratios[dom].append(ed["maha_leace_median"] / ed["maha_clean_median"])
+    # Panel A: Genuine Out-of-Sample Mahalanobis Ratio under Sigma_{zz,test}
+    # (LEACE vs. Unconstrained SPLINCE; avoids the training-covariance contraction tautology)
+    oos = diag["tier1_tier2_audit"]["oos_mahalanobis_test_cov"]
+    tasks_a = [
+        ("TD-MPC2 Cheetah", "cheetah-run"),
+        ("TD-MPC2 Pendulum", "pendulum-swingup"),
+        ("LeWM PushT", "lewm-pusht"),
+        ("TD-MPC2 Reacher*", "reacher-easy"),
+    ]
+    labels_a = [t[0] for t in tasks_a]
+    leace_a = [float(np.mean(oos[t[1]]["leace"])) for t in tasks_a]
+    sp_unc_a = [float(np.mean(oos[t[1]]["splice_unc"])) for t in tasks_a]
 
-    lewm_ratios = [
-        cv["eraser_diagnostics"]["maha_leace_median"] / cv["eraser_diagnostics"]["maha_clean_median"]
-        for cv in lewm_raw["concepts"].values()
-    ]
-    dinowm_ratios = [
-        cv["eraser_diagnostics"]["maha_leace_median"] / cv["eraser_diagnostics"]["maha_clean_median"]
-        for cv in dinowm_raw["concepts"].values()
-    ]
+    y1 = np.arange(len(labels_a))[::-1]
+    h1 = 0.34
+    ax1.axvline(1.0, color=C_SLATE, ls="--", lw=1.0, alpha=0.8, zorder=2)
+    b_l = ax1.barh(y1 + h1 / 2, leace_a, height=h1, color=C_TEAL, label="Exact LEACE", zorder=3)
+    b_s = ax1.barh(y1 - h1 / 2, sp_unc_a, height=h1, color=C_HERO, alpha=0.88, label="SPLINCE (Unconstrained)", zorder=3)
 
-    maha_labels = ["TD-MPC2 Pendulum", "TD-MPC2 Reacher", "TD-MPC2 Cheetah", "LeWM PushT", "DINO-WM PushT"]
-    maha_means = [
-        np.mean(td_ratios["Pendulum"]),
-        np.mean(td_ratios["Reacher"]),
-        np.mean(td_ratios["Cheetah"]),
-        np.mean(lewm_ratios),
-        np.mean(dinowm_ratios),
-    ]
-    maha_max = [
-        np.max(td_ratios["Pendulum"]),
-        np.max(td_ratios["Reacher"]),
-        np.max(td_ratios["Cheetah"]),
-        np.max(lewm_ratios),
-        np.max(dinowm_ratios),
-    ]
+    for bar, val in zip(b_l, leace_a):
+        ax1.text(val + 0.12, bar.get_y() + bar.get_height() / 2, f"{val:.3f}",
+                 va="center", ha="left", fontsize=8.0, color=C_TEAL, fontweight="bold")
+    for bar, val in zip(b_s, sp_unc_a):
+        ax1.text(val + 0.12, bar.get_y() + bar.get_height() / 2, f"{val:.3f}",
+                 va="center", ha="left", fontsize=8.0, color=C_HERO, fontweight="bold")
 
-    y1 = np.arange(len(maha_labels))[::-1]
-    ax1.axvline(1.0, color=C_HERO, ls="--", lw=1.2, zorder=2)
-    bars1 = ax1.barh(y1, maha_means, height=0.55, color=C_TEAL, alpha=0.88, zorder=3)
-    for bar, mean_v, max_v in zip(bars1, maha_means, maha_max):
-        ax1.text(mean_v + 0.008, bar.get_y() + bar.get_height() / 2, f"{mean_v:.3f} (max {max_v:.3f})", bbox=dict(facecolor="white", edgecolor="none", pad=0.8, alpha=0.85),
-                 va="center", ha="left", fontsize=8.0, color=C_DARK, fontweight="bold")
     ax1.set_yticks(y1)
-    ax1.set_yticklabels(maha_labels, fontsize=8.8)
-    ax1.set_xlim(0.85, 1.11)
-    ax1.set_xlabel("Median Mahalanobis Ratio  ($d_{\\mathrm{LEACE}} / d_{\\mathrm{clean}}$)", fontsize=9.2, fontweight="bold")
-    ax1.set_title("A. Strictly In-Manifold Interventions ($\\leq 1.000$)", fontsize=10, fontweight="bold", loc="left", pad=8)
-    ax1.text(1.003, 0.15, "OOD boundary\n(1.000)", fontsize=7.6, color=C_HERO, ha="left")
+    ax1.set_yticklabels(labels_a, fontsize=8.8)
+    ax1.set_xlim(0.0, 6.85)
+    ax1.set_xlabel("OOS Median Mahalanobis Ratio  (under $\\Sigma_{zz,\\mathrm{test}}$)", fontsize=9.0, fontweight="bold")
+    ax1.set_title("A. Out-of-Sample Mahalanobis Ratio (LEACE vs. SPLINCE)", fontsize=9.8, fontweight="bold", loc="left", pad=8)
+    ax1.legend(loc="upper right", frameon=False, fontsize=7.9)
     ax1.grid(axis="x", color="#F1F5F9", lw=0.7, zorder=0)
 
     # Panel B: Frozen-probe off-diagonal R^2 (avoids Holstege et al. Theorem-2 refit parity)
@@ -593,26 +580,26 @@ def make_fig5() -> None:
     for i, (lv, sv) in enumerate(zip(leace_frz, sp_con_frz)):
         ax2.text(x2[i] - w2 / 2, lv + 0.02, f"{lv:.3f}", ha="center", va="bottom", fontsize=8.2, color=C_COBALT, fontweight="bold")
         ax2.text(x2[i] + w2 / 2, sv + 0.02, f"{sv:.3f}", ha="center", va="bottom", fontsize=8.2, color=C_SLATE)
-        from decimal import Decimal, ROUND_HALF_UP; delta = float(Decimal(str(sv - lv)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
+        from decimal import Decimal, ROUND_HALF_UP
+        delta = float(Decimal(str(sv - lv)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
         ax2.text(x2[i], max(lv, sv) + 0.095, f"$\\Delta = {delta:+.3f}$", ha="center", va="bottom", fontsize=8.0, color=C_HERO, fontweight="bold")
 
     ax2.set_xticks(x2)
     ax2.set_xticklabels(fam_labels, fontsize=8.6)
     ax2.set_ylim(0, 1.15)
     ax2.set_ylabel("Frozen-Probe Off-Diagonal $R^2$", fontsize=9.2, fontweight="bold")
-    ax2.set_title("B. Honest Negative: SPLINCE Under Frozen Readouts", fontsize=10, fontweight="bold", loc="left", pad=8)
+    ax2.set_title("B. Honest Negative: SPLINCE Under Frozen Readouts", fontsize=9.8, fontweight="bold", loc="left", pad=8)
     ax2.legend(loc="upper right", frameon=False, fontsize=7.9)
     ax2.grid(axis="y", color="#F1F5F9", lw=0.7, zorder=0)
 
     add_header_footer(
         fig,
-        "Trace-constrained LEACE stays strictly in-manifold, while SPLINCE degrades frozen off-diagonal readouts",
-        "Held-out Mahalanobis compliance across all 20 runs (left) and frozen-probe off-diagonal R² under correlated physics (right)",
-        "Source: Held-out Mahalanobis ratios (all 20 runs); frozen clean ridge probes evaluated on erased test latents (audit_diagnostics.json; unconstrained SPLINCE is even lower).",
+        "Exact LEACE outperforms SPLINCE on both out-of-sample geometry and frozen off-diagonal readouts",
+        "Held-out Mahalanobis ratio under test covariance $\\Sigma_{zz,\\mathrm{test}}$ (left) and frozen clean-probe off-diagonal R² under correlated physics (right)",
+        "Source: audit_diagnostics.json. *Reacher's elevated test-cov ratio reflects low-rank episode shift in d=512; SPLINCE still inflates it further (5.710 vs. 5.098).",
         y_title=0.99, y_sub=0.925,
     )
     save_fig(fig, "fig5_guardrails_splice")
-
 
 if __name__ == "__main__":
     make_fig1()
