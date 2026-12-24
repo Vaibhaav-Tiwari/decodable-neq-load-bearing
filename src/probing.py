@@ -287,3 +287,41 @@ def cross_concept_preservation_matrix(
             row[probed_name] = res.r2
         matrix[erased_name] = row
     return matrix
+
+
+def cross_concept_preservation_matrix_frozen(
+    Z_train: np.ndarray,
+    Z_test: np.ndarray,
+    concepts_train: Dict[str, np.ndarray],
+    concepts_test: Dict[str, np.ndarray],
+    erasers: Dict[str, object],
+) -> Dict[str, Dict[str, float]]:
+    """Evaluate FROZEN clean linear probes on erased latents (Holstege et al., NeurIPS 2025).
+
+    Fits each concept's ridge probe once on clean Z_train, then evaluates that frozen
+    readout on eraser.transform(Z_test) so SPLINCE's range preservation is tested
+    without Theorem-2 re-fitting equivalence.
+    """
+    from sklearn.linear_model import RidgeCV
+    from sklearn.metrics import r2_score
+
+    frozen_probes = {}
+    for cname in concepts_train:
+        y_tr = concepts_train[cname]
+        if y_tr.ndim == 1:
+            y_tr = y_tr[:, None]
+        reg = RidgeCV(alphas=np.logspace(-4, 4, 17)).fit(Z_train, y_tr)
+        frozen_probes[cname] = reg
+
+    matrix: Dict[str, Dict[str, float]] = {}
+    for erased_name, eraser in erasers.items():
+        Z_te_er = eraser.transform(Z_test)
+        row: Dict[str, float] = {}
+        for probed_name, reg in frozen_probes.items():
+            y_te = concepts_test[probed_name]
+            if y_te.ndim == 1:
+                y_te = y_te[:, None]
+            pred = reg.predict(Z_te_er)
+            row[probed_name] = float(r2_score(y_te, pred))
+        matrix[erased_name] = row
+    return matrix

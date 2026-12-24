@@ -116,7 +116,7 @@ def run_config(cfg_idx: int, n_ep: int = 5, n_null_draws: int = 5, n_null_ep: in
                 dom, task, model, hook, "every_step", n_episodes=n_ep, seed_offset=8000 + 100 * seed_id
             )
             nulls = sample_null_erasers(X_tr, er, n_draws=n_null_draws, seed=1000 + seed_id)["Rand-PCA"]
-            null_means = [
+            null_means_r1 = [
                 float(
                     np.mean(
                         eval_closed_loop_mppi(
@@ -127,24 +127,38 @@ def run_config(cfg_idx: int, n_ep: int = 5, n_null_draws: int = 5, n_null_ep: in
                 )
                 for en in nulls
             ]
-            ces_r1 = compute_ces(clean_mean, float(np.mean(r1_rets)), null_means, higher_is_worse=False)
-            ces_r2 = compute_ces(clean_mean, float(np.mean(r2_rets)), null_means, higher_is_worse=False)
+            null_means_r2 = [
+                float(
+                    np.mean(
+                        eval_closed_loop_mppi(
+                            dom, task, model, make_hook(en, space), "every_step",
+                            n_episodes=n_null_ep, seed_offset=8000 + 100 * seed_id,
+                        )
+                    )
+                )
+                for en in nulls
+            ]
+            ces_r1 = compute_ces(clean_mean, float(np.mean(r1_rets)), null_means_r1, higher_is_worse=False)
+            ces_r2 = compute_ces(clean_mean, float(np.mean(r2_rets)), null_means_r2, higher_is_worse=False)
 
             seed_rec["concepts"][cname] = {
                 "leace_r1_mean": float(np.mean(r1_rets)),
                 "leace_r1_std": float(np.std(r1_rets, ddof=1)),
                 "leace_r2_mean": float(np.mean(r2_rets)),
                 "leace_r2_std": float(np.std(r2_rets, ddof=1)),
-                "rand_pca_mean": float(np.mean(null_means)),
-                "rand_pca_std": float(np.std(null_means, ddof=1)),
+                "rand_pca_r1_mean": float(np.mean(null_means_r1)),
+                "rand_pca_r1_std": float(np.std(null_means_r1, ddof=1)),
+                "rand_pca_r2_mean": float(np.mean(null_means_r2)),
+                "rand_pca_r2_std": float(np.std(null_means_r2, ddof=1)),
+                "rand_pca_mean": float(np.mean(null_means_r1)),
+                "rand_pca_std": float(np.std(null_means_r1, ddof=1)),
                 "ces_r1": vars(ces_r1),
                 "ces_r2": vars(ces_r2),
             }
             print(
                 f"  [{cfg_key} s{seed_id}] {cname:13s} | Clean={clean_mean:6.1f} | "
-                f"R1={np.mean(r1_rets):6.1f} (CES={ces_r1.ces_z:+.2f}) | "
-                f"R2={np.mean(r2_rets):6.1f} (CES={ces_r2.ces_z:+.2f}) | "
-                f"RandPCA={np.mean(null_means):6.1f}"
+                f"R1={np.mean(r1_rets):6.1f} vs NullR1={np.mean(null_means_r1):6.1f} (CES={ces_r1.ces_z:+.2f}, p={ces_r1.p_exceeds_null:.2f}) | "
+                f"R2={np.mean(r2_rets):6.1f} vs NullR2={np.mean(null_means_r2):6.1f} (CES={ces_r2.ces_z:+.2f}, p={ces_r2.p_exceeds_null:.2f})"
             )
             # Incremental checkpoint after every concept
             rec["elapsed_sec"] = round(time.time() - t0, 1)
