@@ -336,7 +336,7 @@ def make_fig2() -> None:
         fig,
         "Dynamics rollout error and planning decisions causally dissociate across architectures",
         "Comparison of dynamics rollout CES vs. downstream planner CES (MPPI / CEM) under identical rank-k LEACE erasure",
-        "Source: TD-MPC2 post_simnorm 3-seed means; LeWM PushT (H3, 50 nulls); DINO-WM PushT H1 dynamics + Ablation 3 high-res CEM (M=24, K_c=8, p=1.00).",
+        "Source: TD-MPC2 post_simnorm 3-seed means; LeWM PushT (H3, 50 nulls); DINO-WM PushT H1 dynamics + Ablation 3 high-res CEM (M=24, K_c=8, p_exc=1.00).",
     )
     save_fig(fig, "fig2_dynamics_vs_planning")
 
